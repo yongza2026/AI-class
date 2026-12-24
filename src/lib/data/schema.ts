@@ -3,8 +3,11 @@ import type { CafeDataset, DatasetSummary, DatasetTable, ImportIssue } from "./t
 import { migrateDataset } from "./migration";
 
 const text = z.string().trim().min(1);
-const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const monthText = z.string().regex(/^\d{4}-\d{2}$/);
+const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}, "실제 달력에 있는 날짜를 입력해 주세요.");
+const monthText = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const nonNegative = z.number().finite().nonnegative();
 const positive = z.number().finite().positive();
 
@@ -27,15 +30,15 @@ const materialSchema = z.object({
   leadDays: z.number().int().nonnegative(), safetyDays: z.number().int().nonnegative(), supplierId: text,
 }).passthrough();
 const menuSchema = z.object({ menuId: text, name: text, price: nonNegative, category: text, recipeVersion: text }).passthrough();
-const recipeSchema = z.object({ recipeVersion: text, menuId: text, materialId: text, quantity: nonNegative, unit: text, channelOnly: z.string().nullable().optional() });
-const priceSchema = z.object({ materialId: text, effectiveDate: dateText, packPrice: nonNegative, packQuantity: positive });
-const calendarSchema = z.object({ date: dateText, isOpen: z.boolean(), recordComplete: z.boolean(), weather: z.string().nullable().optional(), note: z.string().nullable().optional() });
+const recipeSchema = z.object({ recipeVersion: text, menuId: text, materialId: text, quantity: nonNegative, unit: text, channelOnly: z.string().nullable().optional() }).passthrough();
+const priceSchema = z.object({ materialId: text, effectiveDate: dateText, packPrice: nonNegative, packQuantity: positive }).passthrough();
+const calendarSchema = z.object({ date: dateText, isOpen: z.boolean(), recordComplete: z.boolean(), weather: z.string().nullable().optional(), note: z.string().nullable().optional() }).passthrough();
 const saleSchema = z.object({
   saleId: text, date: dateText, menuId: text, channel: z.enum(["매장", "포장"]), quantity: z.number().int().positive(),
   unitPrice: nonNegative, discountAmount: nonNegative, netSales: nonNegative, paymentFee: nonNegative,
   recipeVersion: text, unitFoodCostSnapshot: nonNegative, unitPackagingCostSnapshot: nonNegative,
-});
-const openingSchema = z.object({ materialId: text, date: dateText, quantity: nonNegative, unit: text });
+}).passthrough();
+const openingSchema = z.object({ materialId: text, date: dateText, quantity: nonNegative, unit: text }).passthrough();
 const eventSchema = z.object({
   eventId: text, date: dateText, materialId: text, eventType: z.enum(["입고", "폐기", "실사조정", "수동사용", "제조투입", "제조완성"]),
   quantity: z.number().finite(), unit: text, reason: z.string().nullable().optional(), unitCost: z.number().nonnegative().nullable().optional(),
@@ -46,8 +49,8 @@ const eventSchema = z.object({
   if ((row.eventType === "수동사용" || row.eventType === "제조투입") && row.quantity >= 0) context.addIssue({ code: "custom", path: ["quantity"], message: "사용 수량은 음수여야 합니다." });
   if (row.eventType === "실사조정" && row.countedQuantity == null) context.addIssue({ code: "custom", path: ["countedQuantity"], message: "실사조정에는 실측수량이 필요합니다." });
 });
-const expenseSchema = z.object({ expenseId: text, date: dateText, category: text, amount: nonNegative, recognition: text, memo: z.string().nullish(), vendor: z.string().nullish() });
-const monthlySchema = z.object({ month: monthText, category: text, amount: nonNegative });
+const expenseSchema = z.object({ expenseId: text, date: dateText, category: text, amount: nonNegative, recognition: text, memo: z.string().nullish(), vendor: z.string().nullish() }).passthrough();
+const monthlySchema = z.object({ month: monthText, category: text, amount: nonNegative }).passthrough();
 const settingSchema = z.object({ key: text, value: z.union([z.string(), z.number(), z.boolean(), z.null()]) });
 const looseRowSchema = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null(), z.undefined()]));
 

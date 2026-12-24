@@ -7,7 +7,15 @@ import type { CafeDataset } from "@/lib/data/types";
 import { rate, valueOf, won } from "@/lib/format";
 
 export function ExpenseMeeting({ data, month, openCategory }: { data: CafeDataset; month: string; openCategory: (category: string) => void }) {
-  const [notes, setNotes] = useState("");
+  const [notesByMonth, setNotesByMonth] = useState<Record<string,string>>({});
+  const notes = notesByMonth[month] || "";
+  const setNotes = (value:string) => setNotesByMonth(current=>({...current,[month]:value}));
+  function downloadNotes() {
+    const blob = new Blob([`${month} 월말 운영 미팅\n\n${notes}\n`], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob); const link = document.createElement("a");
+    link.href = url; link.download = `meeting-${month}.txt`; link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   const [teamView, setTeamView] = useState(false);
   const period = periodFor("month", month + "-01");
   const current = calculateActualPnl(data, period);
@@ -15,8 +23,10 @@ export function ExpenseMeeting({ data, month, openCategory }: { data: CafeDatase
   const groups = summarizeExpenseCategories(data, month);
   const increases = groups.filter(g => g.previous !== null && g.total > g.previous).sort((a, b) => (b.total - b.previous!) - (a.total - a.previous!)).slice(0, 3);
   const calendar = data.calendar.filter(row => String(row.date).startsWith(month + "-"));
-  const closedDays = calendar.filter(row => row.recordComplete === true).length;
-  const expectedDays = Number(period.end.slice(-2));
+  const openDays = calendar.filter(row => row.isOpen === true);
+  const closedDays = openDays.filter(row => row.recordComplete === true).length;
+  const expectedDays = openDays.length;
+  const missingCalendarDays = Number(period.end.slice(-2)) - new Set(calendar.map(row=>String(row.date))).size;
   const history = useMemo(() => {
     const months = [month];
     for (let index = 1; index < 6; index++) months.unshift(previousMonth(months[0]));
@@ -28,7 +38,7 @@ export function ExpenseMeeting({ data, month, openCategory }: { data: CafeDatase
       <label className="expense-check"><input type="checkbox" checked={teamView} onChange={event => setTeamView(event.target.checked)} />회의 공유 화면 · 비용 합계 중심</label>
       <button type="button" className="button secondary" onClick={() => window.print()}>회의자료 인쇄 / PDF</button>
     </div>
-    <div className="expense-report-title"><h2>{month} 월말 운영 미팅</h2><p>집계 중 · 일 마감 {closedDays}/{expectedDays}일 · 매출 기준 {basis}</p></div>
+    <div className="expense-report-title"><h2>{month} 월말 운영 미팅</h2><p>집계 중 · {expectedDays?`등록 영업일 마감 ${closedDays}/${expectedDays}일`:"등록된 영업일 없음"}{missingCalendarDays>0?` · 일정 미설정 ${missingCalendarDays}일`:""} · 매출 기준 {basis}</p></div>
     <div className="metric-grid">
       <Metric label="매출" value={won(current.total.netSales)} />
       <Metric label="식재료·포장 원가" value={won(current.total.directCost)} />
@@ -74,7 +84,8 @@ export function ExpenseMeeting({ data, month, openCategory }: { data: CafeDatase
     <label className="expense-notes">회의 결정사항 · 담당자 · 기한
       <textarea value={notes} onChange={event => setNotes(event.target.value)} placeholder="예: 전기료 증가 원인 확인 / 담당자 / 다음 달 5일" rows={4} />
     </label>
-    <p className="expense-help no-print">회의 메모는 이 화면에서 작성한 후 인쇄/PDF로 보관합니다. 공유 화면은 현재 화면의 표시만 바꾸며 접근 권한은 관리자에게 유지됩니다.</p>
+    <button type="button" className="button secondary no-print" disabled={!notes.trim()} onClick={downloadNotes}>메모 텍스트 내려받기</button>
+    <p className="expense-help no-print">회의 메모는 월별로 구분되며 이 화면을 벗어나면 사라집니다. 이동 전에 텍스트 또는 인쇄/PDF로 보관해 주세요. 공유 화면은 현재 화면의 표시만 바꾸며 접근 권한은 관리자에게 유지됩니다.</p>
     <div className="expense-print-notes">{notes}</div>
   </div>;
 }

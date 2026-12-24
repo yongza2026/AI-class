@@ -42,7 +42,7 @@ test("로그인 실패와 권한 조회 연결 장애를 재시도하고 실제 
   await expect(page.getByRole("button", { name: "관리자에게 가입 요청" })).toHaveCount(0);
   failMembership = false;
   await page.getByRole("button", { name: "연결 다시 확인" }).click();
-  await expect(page.getByRole("heading", { name: "운영자료가 없습니다" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "첫 품목부터 시작하세요" })).toBeVisible();
   expect(businessWrites).toBe(0);
 });
 
@@ -66,7 +66,7 @@ test("회원가입과 비밀번호 재설정 실패 뒤 입력을 유지하고 �
   });
   await page.goto("/");
   await page.getByRole("button", { name: "처음 사용하는 매장 계정 만들기" }).click();
-  await expect(page.getByText("계정 생성만으로 관리자 권한이 부여되지는 않습니다.", { exact: false })).toBeVisible();
+  await expect(page.getByText("계정을 만들어도 관리자 권한은 부여되지 않습니다.", { exact: false })).toBeVisible();
   await credentials(page);
   await page.getByRole("button", { name: "계정 만들기", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("인증 서버에 연결하지 못했습니다");
@@ -74,7 +74,7 @@ test("회원가입과 비밀번호 재설정 실패 뒤 입력을 유지하고 �
   failSignup = false;
   await page.getByRole("button", { name: "계정 만들기", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("메일의 인증 링크를 누른 뒤 로그인");
-  await expect(page.getByRole("heading", { name: "매장 운영자료 로그인" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "오늘의 운영을 시작하세요" })).toBeVisible();
   await page.getByRole("button", { name: "비밀번호를 잊으셨나요?" }).click();
   await expect(page.getByRole("status")).toContainText("인증 서버에 연결하지 못했습니다");
   await expect(page.getByRole("button", { name: "비밀번호를 잊으셨나요?" })).toBeEnabled();
@@ -99,7 +99,7 @@ test("기존 세션 확인 실패는 로그아웃이나 권한 없음으로 오�
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "연결 상태를 다시 확인해 주세요" })).toBeVisible();
   expect(membershipRequests).toBe(0);
-  await expect(page.getByRole("heading", { name: "매장 운영자료 로그인" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "오늘의 운영을 시작하세요" })).toHaveCount(0);
   failUser = false;
   await page.getByRole("button", { name: "연결 다시 확인" }).click();
   await expect(page.getByRole("heading", { name: "매장 접근 권한이 없습니다" })).toBeVisible();

@@ -5,6 +5,7 @@ import { clearDatasetSessionCache, readSummary, storageAvailable } from "@/lib/d
 import type { DatasetSummary } from "@/lib/data/types";
 import { cloudConfigured, getStoreAccess, getSupabase, type StoreAccess } from "@/lib/supabase/client";
 import { authErrorMessage, isMissingAuthSession, StoreAccessDeniedError } from "@/lib/supabase/authErrors";
+import { clearExpenseUnlockSession } from "@/lib/expenseUnlockSession";
 
 type DataContextValue = { summary: DatasetSummary | null; loading: boolean; supported: boolean; cloud: boolean; userEmail: string | null; access: StoreAccess | null; authError: string; authFailure: "retry" | "access" | null; passwordRecovery: boolean; refresh: () => Promise<void>; reloadAuth: () => Promise<void>; finishPasswordRecovery: (password: string) => Promise<void>; signOut: () => Promise<void> };
 const DataContext = createContext<DataContextValue | null>(null);
@@ -62,7 +63,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     try {
       if (cloud) { const { error } = await getSupabase().auth.signOut(); if (error) throw error; }
       ++authSequence.current; verifiedUserId.current = null; clearDatasetSessionCache();
-      for (let index=sessionStorage.length-1;index>=0;index-=1){const key=sessionStorage.key(index);if(key?.startsWith("poco-expense-unlocked:"))sessionStorage.removeItem(key)}
+      clearExpenseUnlockSession();
       setUserEmail(null); setAccess(null); setSummary(null); setAuthError(""); setAuthFailure(null); setPasswordRecovery(false); setLoading(false);
     } catch (error) { setAuthFailure("retry"); setAuthError(authErrorMessage(error, "로그아웃을 완료하지 못했습니다. 다시 시도해 주세요.")); }
   }, [cloud]);
@@ -76,6 +77,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const { data } = getSupabase().auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") setPasswordRecovery(true);
       if (event === "SIGNED_OUT" || (session?.user.id && session.user.id !== verifiedUserId.current)) {
+        clearExpenseUnlockSession();
         ++authSequence.current; clearDatasetSessionCache(); setLoading(true); setAccess(null); setSummary(null);
         if (event === "SIGNED_OUT") { verifiedUserId.current = null; setUserEmail(null); }
       }

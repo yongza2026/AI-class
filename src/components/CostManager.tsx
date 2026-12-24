@@ -15,7 +15,7 @@ import { useCafeData } from "./DataProvider";
 type RecipeLine = { materialId: string; quantity: number };
 type MaterialForm = { materialId: string; name: string; packQuantity: number; packPrice: number };
 
-export default function CostManager() {
+export default function CostManager({ embedded = false }: { embedded?: boolean }) {
   const materialIdFilter=useSearchParams().get("material")??"";
   const { access, refresh } = useCafeData();
   const [data, setData] = useState<CafeDataset | null>(null);
@@ -104,9 +104,9 @@ export default function CostManager() {
     await replaceDataset(next); setData(next); setSelectedMenu(menuId); await refresh(); setProductForm(null); setMessage(`${productForm.name} 제품과 레시피를 저장했습니다.`);
   }
 
-  if (!data) return <section className="page"><div className="empty-card">데이터 관리에서 샘플 또는 매장 자료를 먼저 준비해 주세요.</div></section>;
-  return <section className="page cost-management-page">
-    <div className="page-heading"><div><p className="eyebrow">발주 원장 · 제품 원가</p><h1>구매·원가</h1><p>발주처 월 원장을 올리면 품목과 구매단가를 갱신하고 제품별 원가를 확인합니다.</p></div><button className="button primary" disabled={busy || access?.role === "viewer"} onClick={() => fileRef.current?.click()}><Upload size={16}/>{busy ? "처리 중…" : "발주 원장 업로드"}</button><input ref={fileRef} hidden type="file" accept=".xlsx" onChange={(event) => { void onLedger(event.target.files?.[0]); event.currentTarget.value = ""; }}/></div>
+  if (!data) return <section className={embedded ? "cost-management-page" : "page"}><div className="empty-card">데이터 관리에서 샘플 또는 매장 자료를 먼저 준비해 주세요.</div></section>;
+  return <section className={embedded ? "cost-management-page" : "page cost-management-page"}>
+    <div className={embedded ? "section-heading cost-settings-heading" : "page-heading"}><div><p className="eyebrow">발주 원장 · 제품 원가</p>{embedded ? <h2>원가 설정</h2> : <h1>구매·원가</h1>}<p>발주처 월 원장을 올리면 품목과 구매단가를 갱신하고 제품별 원가를 확인합니다.</p></div><button className="button primary" disabled={busy || access?.role === "viewer"} onClick={() => fileRef.current?.click()}><Upload size={16}/>{busy ? "처리 중…" : "발주 원장 업로드"}</button><input ref={fileRef} hidden type="file" accept=".xlsx" onChange={(event) => { void onLedger(event.target.files?.[0]); event.currentTarget.value = ""; }}/></div>
     {message && <div className="notice info" role="status"><span>{message}</span></div>}
     {issues.length > 0 && <div className="notice error product-import-issues" role="alert"><div><strong>확인할 엑셀 항목 {issues.length}건</strong><ul>{issues.map((issue, index) => <li key={index}>{issue.sheet} {issue.row ? `${issue.row}행 ` : ""}{issue.value ? `(${String(issue.value)}) ` : ""}{issue.message}</li>)}</ul></div></div>}
     {importItems.length > 0 && <div className="notice success"><CheckCircle2/><div><strong>원가 갱신 완료</strong><span>{importItems.length.toLocaleString()}개 품목의 발주처 단가를 반영했습니다. 기존 레시피는 품목 ID를 유지합니다.</span></div></div>}
