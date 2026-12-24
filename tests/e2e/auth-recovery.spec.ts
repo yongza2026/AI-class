@@ -42,7 +42,7 @@ test("로그인 실패와 권한 조회 연결 장애를 재시도하고 실제 
   await expect(page.getByRole("button", { name: "관리자에게 가입 요청" })).toHaveCount(0);
   failMembership = false;
   await page.getByRole("button", { name: "연결 다시 확인" }).click();
-  await expect(page.getByRole("heading", { name: "첫 품목부터 시작하세요" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "운영자료가 없습니다" })).toBeVisible();
   expect(businessWrites).toBe(0);
 });
 

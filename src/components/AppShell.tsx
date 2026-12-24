@@ -11,7 +11,7 @@ import { SalesWorkspaceNav } from "./SalesWorkspaceNav";
 import { BrandMark } from "./BrandMark";
 
 const groups = [
-  { label: "매장 운영", links: [["/", "오늘의 운영", BarChart3], ["/sales", "판매 관리", ReceiptText]] },
+  { label: "매장 운영", links: [["/", "대시보드", BarChart3], ["/sales", "판매 관리", ReceiptText]] },
   { label: "준비와 재고", links: [["/inventory", "품목·재고", Boxes], ["/inventory/batches", "제조 배치", FlaskConical], ["/costs", "구매·원가", Calculator]] },
 ] as const;
 
@@ -70,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return <div className="app-shell">
     <a className="skip-link" href="#workspace-content">본문으로 바로가기</a>
     <aside className="sidebar">
-      <Link className="brand" href="/" aria-label="POCO 오늘의 운영"><BrandMark priority/><span className="brand-caption">OPERATIONS <b>02</b></span></Link>
+      <Link className="brand" href="/" aria-label="POCO 운영관리"><BrandMark priority/><span className="brand-caption">OPERATIONS <b>02</b></span></Link>
       <nav aria-label="주요 메뉴">{navigation}</nav>
       <div className="side-status">
         <span className="side-status-title"><span className={supported ? "dot ok" : "dot bad"}/>{cloud ? "공용 매장 자료" : supported ? "이 기기에 저장" : "저장 기능 사용 불가"}</span>
@@ -82,12 +82,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="topbar">
         <div className="workspace-identity">
           <button ref={menuToggle} className="icon-button mobile-menu-toggle" type="button" aria-label={menuOpen ? "메뉴 닫기" : "메뉴 열기"} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuPath(menuOpen ? null : pathname)}>{menuOpen ? <X size={21}/> : <Menu size={21}/>}</button>
-          <Link className="mobile-brand" href="/" aria-label="POCO 오늘의 운영" onClick={() => setMenuPath(null)}><BrandMark/></Link>
+          <Link className="mobile-brand" href="/" aria-label="POCO 운영관리" onClick={() => setMenuPath(null)}><BrandMark/></Link>
           <div className="workspace-heading"><strong>매장 운영 <span className="version-label">Workspace 02</span></strong><span className="workspace-data-label">{dataLabel}</span></div>
         </div>
         <div className="top-actions">
           <span className="role-label">{roleLabel}</span>
           {canWrite && <Link className="button primary compact header-sale-action" href="/sales/new"><Plus size={16} aria-hidden="true"/>판매 입력</Link>}
+          {canWrite && <Link className="button secondary compact header-inventory-action" href="/inventory/new" aria-label="재고 기록" title="재고 기록"><Boxes size={16} aria-hidden="true"/><span>재고 기록</span></Link>}
           {cloud && <button type="button" className="button secondary compact logout-button" onClick={() => void signOut()} aria-label="로그아웃"><LogOut size={16} aria-hidden="true"/><span>로그아웃</span></button>}
         </div>
       </header>

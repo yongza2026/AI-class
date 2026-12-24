@@ -52,7 +52,7 @@ export function SalesManager({ startOpen = false }: { startOpen?: boolean }) {
     return () => { ignore = true; };
   }, [startOpen,canWrite]);
 
-  useEffect(() => { if (data && !filters.date) updateFilters({ date: seoulToday() }); }, [data, filters.date, updateFilters]);
+  useEffect(() => { if (data && !filters.date) updateFilters({ date: data.meta.asOf }); }, [data, filters.date, updateFilters]);
 
   useEffect(() => {
     const unsaved = Boolean(form && JSON.stringify(form) !== initialForm.current);
@@ -61,7 +61,7 @@ export function SalesManager({ startOpen = false }: { startOpen?: boolean }) {
     return () => window.removeEventListener("beforeunload",warn);
   },[form]);
 
-  const date = filters.date || seoulToday();
+  const date = filters.date || data?.meta.asOf || "";
   const period = date ? periodFor(filters.unit, date) : { start: "", end: "" };
   const { start, end } = period;
   const menuGroups = useMemo(() => menusByDisplayCategory(data?.menus ?? []), [data]);

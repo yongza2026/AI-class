@@ -47,7 +47,7 @@ test("샘플 자료를 보더라도 공통 헤더는 POCO를 표시한다", asyn
   await expect(page.getByRole("heading", { name: "백업과 양식" })).toBeVisible();
   await page.getByRole("button", { name: "샘플 불러오기" }).click();
   const banner = page.getByRole("banner");
-  await expect(page.getByRole("link", { name: "POCO 오늘의 운영", exact: true }).filter({ visible: true }).first().getByRole("img", { name: "POCO", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "POCO 운영관리", exact: true }).filter({ visible: true }).first().getByRole("img", { name: "POCO", exact: true })).toBeVisible();
   await expect(banner.getByText("샘플 데이터", { exact: true })).toBeVisible();
   await expect(banner.getByText("프렙 카페", { exact: true })).toHaveCount(0);
 });

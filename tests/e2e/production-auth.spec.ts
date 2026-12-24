@@ -10,6 +10,6 @@ test("처음 방문한 사용자는 로그인 화면을 먼저 본다", async ({
 
   await expect(page.getByRole("heading", { name: "오늘의 운영을 시작하세요", exact: true })).toBeVisible();
   await expect(page.getByText("승인된 계정으로 매장 자료를 함께 관리하세요.", { exact: false })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "오늘의 운영", exact: true })).not.toBeVisible();
+  await expect(page.getByRole("heading", { name: "운영 현황", exact: true })).not.toBeVisible();
   await context.close();
 });
