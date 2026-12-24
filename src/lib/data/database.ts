@@ -4,7 +4,22 @@ import type { CafeDataset, DataRow, DatasetSummary, DatasetTable } from "./types
 import { summarize } from "./schema";
 import { cloudConfigured, getStoreAccess, getSupabase } from "../supabase/client";
 
+type StoreRole = "owner" | "editor" | "viewer";
+
 type MetaRecord = CafeDataset["meta"] & { id: "current"; cloudStoreId?: string };
+
+/** A backend change must never open or clear the original local database. */
+export function databaseNameForBackend(url: string | undefined): string {
+  if (!url) return "cafe-operations";
+  try {
+    const backend = new URL(url);
+    if (!['http:', 'https:'].includes(backend.protocol)) throw new Error('Invalid backend');
+    return `cafe-operations:cloud:${encodeURIComponent(backend.origin)}`;
+  } catch {
+    // An invalid cloud configuration must not fall back to the original data.
+    return "cafe-operations:cloud:invalid-backend";
+  }
+}
 
 class CafeDatabase extends Dexie {
   meta!: Table<MetaRecord, string>;
@@ -26,7 +41,7 @@ class CafeDatabase extends Dexie {
   auditLog!: Table<DataRow, string>;
 
   constructor() {
-    super("cafe-operations");
+    super(databaseNameForBackend(process.env.NEXT_PUBLIC_SUPABASE_URL));
     this.version(1).stores({
       meta: "id",
       suppliers: "supplierId",
@@ -60,8 +75,25 @@ class CafeDatabase extends Dexie {
 export const db = new CafeDatabase();
 
 const tableNames: DatasetTable[] = ["suppliers", "materials", "menus", "recipes", "priceHistory", "calendar", "sales", "openingInventory", "inventoryEvents", "expenses", "monthlyExpensePlan", "settings", "purchaseLots", "productionBatches", "bottleStates", "auditLog"];
-let cloudCache: { storeId: string; data: CafeDataset } | null = null;
+let cloudCache: { scope: string; data: CafeDataset } | null = null;
 let cloudReadPromise: Promise<CafeDataset | null> | null = null;
+let cloudScope = "";
+let cloudGeneration = 0;
+
+function assertCanWrite(role: StoreRole, table?: DatasetTable): void {
+  if (role === "viewer") throw new Error("조회 전용 계정은 기록을 변경할 수 없습니다.");
+  if (table && ["expenses", "monthlyExpensePlan"].includes(table) && role !== "owner") {
+    throw new Error("관리자만 운영비용을 변경할 수 있습니다.");
+  }
+}
+
+function visibleDataset(data: CafeDataset, role: StoreRole): CafeDataset {
+  if (role === "owner") return data;
+  return {
+    ...data, expenses: [], monthlyExpensePlan: [],
+    auditLog: data.auditLog.filter(row => row.table !== "expenses" && row.table !== "monthlyExpensePlan"),
+  };
+}
 
 const recordKeys: Record<DatasetTable, string[]> = {
   suppliers: ["supplierId"], materials: ["materialId"], menus: ["menuId"], recipes: ["recipeVersion", "menuId", "materialId"],
@@ -85,20 +117,14 @@ async function replaceLocalDataset(data: CafeDataset, cloudStoreId?: string): Pr
   });
 }
 
-async function clearLocalDataset(): Promise<void> {
-  const stores = [db.meta, ...tableNames.map((name) => db.table(name))];
-  await db.transaction("rw", stores, async () => { await Promise.all(stores.map((table) => table.clear())); });
-}
-
 export async function replaceDataset(data: CafeDataset): Promise<void> {
   if (cloudConfigured()) {
-    const { storeId, role } = await getStoreAccess();
+    const { role } = await getStoreAccess();
+    assertCanWrite(role);
     const records = tableNames.flatMap((table) => data[table].map((row) => ({ collection: table, record_key: recordKey(table, row), payload: row })));
     const { error } = await getSupabase().rpc("replace_store_dataset", { p_meta: data.meta, p_records: records });
     if (error) throw new Error(`공용 자료를 교체하지 못했습니다: ${error.message}`);
-    const visibleData = role === "owner" ? data : { ...data, expenses: [], monthlyExpensePlan: [] };
-    cloudCache = { storeId, data: visibleData };
-    try { await replaceLocalDataset(visibleData, storeId); } catch { /* 공용 자료 저장 성공 시 브라우저 캐시 실패는 무시한다. */ }
+    clearDatasetSessionCache();
     return;
   }
   await replaceLocalDataset(data);
@@ -106,10 +132,11 @@ export async function replaceDataset(data: CafeDataset): Promise<void> {
 
 export async function clearSampleDataset(): Promise<void> {
   if (cloudConfigured()) {
+    const { role } = await getStoreAccess();
+    if (role !== "owner") throw new Error("관리자만 샘플 자료를 삭제할 수 있습니다.");
     const { error } = await getSupabase().rpc("clear_sample_dataset");
     if (error) throw new Error(`샘플 자료를 삭제하지 못했습니다: ${error.message}`);
-    cloudCache = null;
-    try { await clearLocalDataset(); } catch { /* 공용 자료 삭제 결과를 우선한다. */ }
+    clearDatasetSessionCache();
     return;
   }
   const meta = await db.meta.get("current");
@@ -124,10 +151,21 @@ export async function clearSampleDataset(): Promise<void> {
 
 export async function readDataset(): Promise<CafeDataset | null> {
   if (cloudConfigured()) {
-    const { storeId } = await getStoreAccess();
-    if (cloudCache?.storeId === storeId) return cloudCache.data;
+    const requestedGeneration = cloudGeneration;
+    const { userId, storeId, role } = await getStoreAccess();
+    if (requestedGeneration !== cloudGeneration) {
+      throw new Error("로그인 또는 자료 상태가 변경되었습니다. 다시 불러와 주세요.");
+    }
+    const project = databaseNameForBackend(process.env.NEXT_PUBLIC_SUPABASE_URL);
+    const scope = JSON.stringify([project, userId, storeId, role]);
+    if (cloudScope && scope !== cloudScope) clearDatasetSessionCache();
+    cloudScope = scope;
+    if (cloudCache?.scope === scope) return cloudCache.data;
     if (cloudReadPromise) return cloudReadPromise;
-    cloudReadPromise = readCloudDataset(storeId).finally(() => { cloudReadPromise = null; });
+    const generation = cloudGeneration;
+    cloudReadPromise = readCloudDataset(storeId, role, scope, generation).finally(() => {
+      if (cloudGeneration === generation && cloudScope === scope) cloudReadPromise = null;
+    });
     return cloudReadPromise;
   }
   const meta = await db.meta.get("current");
@@ -150,11 +188,11 @@ export async function storageAvailable(): Promise<boolean> {
 
 export async function saveRecord(table: DatasetTable, row: DataRow): Promise<void> {
   if (cloudConfigured()) {
-    const { storeId } = await getStoreAccess();
+    const { storeId, role } = await getStoreAccess();
+    assertCanWrite(role, table);
     const { error } = await getSupabase().from("store_records").upsert({ store_id: storeId, collection: table, record_key: recordKey(table, row), payload: row });
     if (error) throw new Error(`공용 기록을 저장하지 못했습니다: ${error.message}`);
-    updateCloudCache(table, row);
-    try { await db.table(table).put(row); } catch { /* 공용 자료 저장 성공 시 브라우저 캐시 실패는 무시한다. */ }
+    clearDatasetSessionCache();
     return;
   }
   await db.table(table).put(row);
@@ -162,54 +200,50 @@ export async function saveRecord(table: DatasetTable, row: DataRow): Promise<voi
 
 export async function deleteRecord(table: DatasetTable, id: string): Promise<void> {
   if (cloudConfigured()) {
-    const { storeId } = await getStoreAccess();
+    const { storeId, role } = await getStoreAccess();
+    assertCanWrite(role, table);
     const { error } = await getSupabase().from("store_records").delete().eq("store_id", storeId).eq("collection", table).eq("record_key", id);
     if (error) throw new Error(`공용 기록을 삭제하지 못했습니다: ${error.message}`);
-    deleteFromCloudCache(table, id);
-    try { await db.table(table).delete(id); } catch { /* 공용 자료 삭제 성공 시 브라우저 캐시 실패는 무시한다. */ }
+    clearDatasetSessionCache();
     return;
   }
   await db.table(table).delete(id);
 }
 
-async function readCloudDataset(storeId: string): Promise<CafeDataset | null> {
+async function readCloudDataset(storeId: string, role: StoreRole, scope: string, generation: number): Promise<CafeDataset | null> {
+  const assertCurrent = () => {
+    if (generation !== cloudGeneration || cloudScope !== scope) {
+      throw new Error("로그인 또는 자료 상태가 변경되었습니다. 다시 불러와 주세요.");
+    }
+  };
   const supabase = getSupabase();
   const { data: dataset, error: metaError } = await supabase.from("store_datasets").select("meta").eq("store_id", storeId).maybeSingle();
   if (metaError) throw new Error(`공용 자료를 읽지 못했습니다: ${metaError.message}`);
+  assertCurrent();
   if (!dataset) {
     cloudCache = null;
-    try { await clearLocalDataset(); } catch { /* 빈 공용 저장소 상태를 우선한다. */ }
     return null;
   }
   const rows: { collection: DatasetTable; payload: DataRow }[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from("store_records").select("collection,payload").eq("store_id", storeId).order("collection").order("record_key").range(from, from + 999);
     if (error) throw new Error(`공용 기록을 읽지 못했습니다: ${error.message}`);
+    assertCurrent();
     rows.push(...((data ?? []) as typeof rows));
     if (!data || data.length < 1000) break;
   }
   const collections = {} as Record<DatasetTable, DataRow[]>;
   for (const name of tableNames) collections[name] = [];
   for (const row of rows) if (tableNames.includes(row.collection)) collections[row.collection].push(row.payload);
-  const remote = { meta: dataset.meta, ...collections } as CafeDataset;
-  cloudCache = { storeId, data: remote };
-  try { await replaceLocalDataset(remote, storeId); } catch { /* 브라우저 캐시는 선택 사항이다. */ }
+  const remote = visibleDataset({ meta: dataset.meta, ...collections } as CafeDataset, role);
+  assertCurrent();
+  cloudCache = { scope, data: remote };
   return remote;
 }
 
-function updateCloudCache(table: DatasetTable, row: DataRow): void {
-  if (!cloudCache) return;
-  const key = recordKey(table, row);
-  const nextRows = cloudCache.data[table].filter((existing) => recordKey(table, existing) !== key);
-  cloudCache = { ...cloudCache, data: { ...cloudCache.data, [table]: [...nextRows, row] } };
-}
-
-function deleteFromCloudCache(table: DatasetTable, id: string): void {
-  if (!cloudCache) return;
-  cloudCache = { ...cloudCache, data: { ...cloudCache.data, [table]: cloudCache.data[table].filter((row) => recordKey(table, row) !== id) } };
-}
-
 export function clearDatasetSessionCache(): void {
+  cloudGeneration += 1;
+  cloudScope = "";
   cloudCache = null;
   cloudReadPromise = null;
 }
